@@ -1,0 +1,5596 @@
+{
+  "datasets": [
+    {
+      "name": "ds_focus_daily",
+      "displayName": "FOCUS 1.2 Daily Cost & Usage",
+      "queryLines": [
+        "SELECT\n",
+        "              ChargeDate,\n",
+        "              BillingMonth,\n",
+        "              DATE_FORMAT(BillingMonth, 'yyyy-MM (MMM)') AS BillingMonthLabel,\n",
+        "              SubAccountId,\n",
+        "              COALESCE(SubAccountName, SubAccountId) AS SubAccountName,\n",
+        "              COALESCE(ResourceGroupName, '(subscription-level)') AS ResourceGroupName,\n",
+        "              COALESCE(ServiceCategory, 'Other') AS ServiceCategory,\n",
+        "              COALESCE(ServiceName, 'Unspecified') AS ServiceName,\n",
+        "              COALESCE(RegionName, 'Global') AS RegionName,\n",
+        "              COALESCE(ResourceType, '(subscription-level)') AS ResourceType,\n",
+        "              COALESCE(ResourceName, '(unallocated)') AS ResourceName,\n",
+        "              COALESCE(SkuMeter, 'Unspecified') AS SkuMeter,\n",
+        "              COALESCE(ChargeCategory, 'Usage') AS ChargeCategory,\n",
+        "              COALESCE(PricingCategory, 'Standard') AS PricingCategory,\n",
+        "              COALESCE(DiscountCategory, 'No Discount (List Rate)') AS DiscountCategory,\n",
+        "              COALESCE(PublisherName, 'Microsoft') AS PublisherName,\n",
+        "              COALESCE(TagEnvironment, '(untagged)') AS TagEnvironment,\n",
+        "              COALESCE(TagWorkload, '(untagged)') AS TagWorkload,\n",
+        "              BillingCurrency,\n",
+        "              CAST(SUM(BilledCost) AS DOUBLE) AS BilledCost,\n",
+        "              CAST(SUM(EffectiveCost) AS DOUBLE) AS EffectiveCost,\n",
+        "              CAST(SUM(ContractedCost) AS DOUBLE) AS ContractedCost,\n",
+        "              CAST(SUM(ListCost) AS DOUBLE) AS ListCost,\n",
+        "              CAST(SUM(NegotiatedDiscountSavings) AS DOUBLE) AS NegotiatedSavings,\n",
+        "              CAST(SUM(CommitmentDiscountSavings) AS DOUBLE) AS CommitmentSavings,\n",
+        "              CAST(SUM(TotalSavings) AS DOUBLE) AS TotalSavings,\n",
+        "              COUNT(*) AS LineItemCount\n",
+        "            FROM `__CATALOG__`.`__SCHEMA__`.v_primary_focus_costs\n",
+        "            WHERE ChargeDate IS NOT NULL\n",
+        "            GROUP BY\n",
+        "              ChargeDate,\n",
+        "              BillingMonth,\n",
+        "              DATE_FORMAT(BillingMonth, 'yyyy-MM (MMM)'),\n",
+        "              SubAccountId,\n",
+        "              COALESCE(SubAccountName, SubAccountId),\n",
+        "              COALESCE(ResourceGroupName, '(subscription-level)'),\n",
+        "              COALESCE(ServiceCategory, 'Other'),\n",
+        "              COALESCE(ServiceName, 'Unspecified'),\n",
+        "              COALESCE(RegionName, 'Global'),\n",
+        "              COALESCE(ResourceType, '(subscription-level)'),\n",
+        "              COALESCE(ResourceName, '(unallocated)'),\n",
+        "              COALESCE(SkuMeter, 'Unspecified'),\n",
+        "              COALESCE(ChargeCategory, 'Usage'),\n",
+        "              COALESCE(PricingCategory, 'Standard'),\n",
+        "              COALESCE(DiscountCategory, 'No Discount (List Rate)'),\n",
+        "              COALESCE(PublisherName, 'Microsoft'),\n",
+        "              COALESCE(TagEnvironment, '(untagged)'),\n",
+        "              COALESCE(TagWorkload, '(untagged)'),\n",
+        "              BillingCurrency\n",
+        "            ORDER BY ChargeDate ASC\n"
+      ]
+    },
+    {
+      "name": "ds_inventory_counts",
+      "displayName": "FinOps Inventory & Coverage Summary",
+      "queryLines": [
+        "WITH inv AS (\n",
+        "              SELECT\n",
+        "                COUNT(DISTINCT BillingMonth) AS IngestedMonths,\n",
+        "                COUNT(DISTINCT ChargeDate) AS IngestedDays,\n",
+        "                COUNT(DISTINCT SubAccountId) AS SubscriptionsCount,\n",
+        "                COUNT(DISTINCT CONCAT(SubAccountId, '/', COALESCE(ResourceGroupName, ''))) AS ResourceGroupsCount,\n",
+        "                COUNT(DISTINCT CASE WHEN ResourceId IS NOT NULL AND ResourceId != '' THEN ResourceId END) AS ResourcesCount,\n",
+        "                COUNT(DISTINCT ServiceName) AS ServicesCount,\n",
+        "                COUNT(DISTINCT RegionName) AS RegionsCount,\n",
+        "                COUNT(*) AS TotalLineItems,\n",
+        "                CAST(ROUND(SUM(EffectiveCost), 2) AS DOUBLE) AS AllTimeEffectiveCost,\n",
+        "                CAST(ROUND(SUM(BilledCost), 2) AS DOUBLE) AS AllTimeBilledCost,\n",
+        "                CAST(ROUND(SUM(TotalSavings), 2) AS DOUBLE) AS AllTimeSavings,\n",
+        "                CAST(CASE WHEN SUM(ListCost) > 0 THEN SUM(TotalSavings) / SUM(ListCost) ELSE 0 END AS DOUBLE) AS OverallESR\n",
+        "              FROM `__CATALOG__`.`__SCHEMA__`.v_primary_focus_costs\n",
+        "            ),\n",
+        "            hubs AS (\n",
+        "              SELECT\n",
+        "                COUNT(DISTINCT storage_account) AS AttachedHubsCount\n",
+        "              FROM `__CATALOG__`.`__SCHEMA__`.hub_metadata\n",
+        "            ),\n",
+        "            rec AS (\n",
+        "              SELECT\n",
+        "                CAST(ROUND(SUM(ABS(effective_cost_variance)), 6) AS DOUBLE) AS PrimaryIngestionVariance\n",
+        "              FROM `__CATALOG__`.`__SCHEMA__`.reconciliation_audit\n",
+        "              WHERE source_layer = 'ingestion'\n",
+        "            )\n",
+        "            SELECT\n",
+        "              inv.*,\n",
+        "              hubs.AttachedHubsCount,\n",
+        "              COALESCE(rec.PrimaryIngestionVariance, 0.0) AS PrimaryIngestionVariance\n",
+        "            FROM inv\n",
+        "            CROSS JOIN hubs\n",
+        "            CROSS JOIN rec\n"
+      ]
+    },
+    {
+      "name": "ds_running_total",
+      "displayName": "Monthly Cumulative Running Total",
+      "queryLines": [
+        "WITH daily AS (\n",
+        "              SELECT\n",
+        "                BillingMonth,\n",
+        "                DATE_FORMAT(BillingMonth, 'yyyy-MM (MMM)') AS BillingMonthLabel,\n",
+        "                ChargeDate,\n",
+        "                DAY(ChargeDate) AS DayOfMonth,\n",
+        "                CAST(SUM(EffectiveCost) AS DOUBLE) AS DailyEffectiveCost,\n",
+        "                CAST(SUM(TotalSavings) AS DOUBLE) AS DailySavings\n",
+        "              FROM `__CATALOG__`.`__SCHEMA__`.v_primary_focus_costs\n",
+        "              WHERE ChargeDate IS NOT NULL\n",
+        "              GROUP BY BillingMonth, DATE_FORMAT(BillingMonth, 'yyyy-MM (MMM)'), ChargeDate, DAY(ChargeDate)\n",
+        "            )\n",
+        "            SELECT\n",
+        "              BillingMonth,\n",
+        "              BillingMonthLabel,\n",
+        "              ChargeDate,\n",
+        "              DayOfMonth,\n",
+        "              ROUND(DailyEffectiveCost, 2) AS DailyEffectiveCost,\n",
+        "              ROUND(SUM(DailyEffectiveCost) OVER (PARTITION BY BillingMonth ORDER BY DayOfMonth ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW), 2) AS RunningEffectiveCost,\n",
+        "              ROUND(SUM(DailyEffectiveCost + DailySavings) OVER (PARTITION BY BillingMonth ORDER BY DayOfMonth ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW), 2) AS RunningCostPlusSavings\n",
+        "            FROM daily\n",
+        "            ORDER BY BillingMonth ASC, DayOfMonth ASC\n"
+      ]
+    },
+    {
+      "name": "ds_daily_anomaly",
+      "displayName": "Daily Spend Anomaly & Spike Detection",
+      "queryLines": [
+        "WITH daily AS (\n",
+        "              SELECT\n",
+        "                ChargeDate,\n",
+        "                CAST(SUM(EffectiveCost) AS DOUBLE) AS EffectiveCost,\n",
+        "                CAST(SUM(BilledCost) AS DOUBLE) AS BilledCost,\n",
+        "                COUNT(DISTINCT SubAccountId) AS ActiveSubscriptions\n",
+        "              FROM `__CATALOG__`.`__SCHEMA__`.v_primary_focus_costs\n",
+        "              WHERE ChargeDate IS NOT NULL\n",
+        "              GROUP BY ChargeDate\n",
+        "            ),\n",
+        "            stats AS (\n",
+        "              SELECT\n",
+        "                ChargeDate,\n",
+        "                EffectiveCost,\n",
+        "                BilledCost,\n",
+        "                ActiveSubscriptions,\n",
+        "                LAG(EffectiveCost) OVER (ORDER BY ChargeDate) AS PrevDayCost,\n",
+        "                AVG(EffectiveCost) OVER (ORDER BY ChargeDate ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING) AS Rolling7dAvg,\n",
+        "                STDDEV_SAMP(EffectiveCost) OVER (ORDER BY ChargeDate ROWS BETWEEN 14 PRECEDING AND 1 PRECEDING) AS Rolling14dStd\n",
+        "              FROM daily\n",
+        "            )\n",
+        "            SELECT\n",
+        "              ChargeDate,\n",
+        "              ROUND(EffectiveCost, 2) AS EffectiveCost,\n",
+        "              ROUND(BilledCost, 2) AS BilledCost,\n",
+        "              ROUND(COALESCE(PrevDayCost, EffectiveCost), 2) AS PrevDayCost,\n",
+        "              ROUND(CASE WHEN PrevDayCost > 0 THEN ((EffectiveCost - PrevDayCost) / PrevDayCost) * 100.0 ELSE 0.0 END, 2) AS DoDChangePct,\n",
+        "              ROUND(COALESCE(Rolling7dAvg, EffectiveCost), 2) AS Rolling7dAvg,\n",
+        "              ROUND(CASE WHEN Rolling14dStd > 0 THEN (EffectiveCost - Rolling7dAvg) / Rolling14dStd ELSE 0.0 END, 2) AS ZScore,\n",
+        "              CASE\n",
+        "                WHEN Rolling14dStd > 0 AND (EffectiveCost - Rolling7dAvg) / Rolling14dStd >= 1.8 THEN 'Spike Anomaly'\n",
+        "                WHEN Rolling14dStd > 0 AND (EffectiveCost - Rolling7dAvg) / Rolling14dStd <= -1.8 THEN 'Drop Anomaly'\n",
+        "                ELSE 'Normal'\n",
+        "              END AS AnomalyStatus,\n",
+        "              CASE\n",
+        "                WHEN Rolling14dStd > 0 AND (EffectiveCost - Rolling7dAvg) / Rolling14dStd >= 1.8 THEN 1\n",
+        "                ELSE 0\n",
+        "              END AS IsSpikeAnomaly,\n",
+        "              ActiveSubscriptions\n",
+        "            FROM stats\n",
+        "            ORDER BY ChargeDate DESC\n"
+      ]
+    },
+    {
+      "name": "ds_cost_forecast",
+      "displayName": "14-Day AI Spend Forecast",
+      "queryLines": [
+        "WITH actuals AS (\n",
+        "              SELECT\n",
+        "                CAST(ChargeDate AS TIMESTAMP) AS ds,\n",
+        "                CAST(ROUND(SUM(EffectiveCost), 2) AS DOUBLE) AS actual_cost\n",
+        "              FROM `__CATALOG__`.`__SCHEMA__`.v_primary_focus_costs\n",
+        "              WHERE ChargeDate IS NOT NULL\n",
+        "              GROUP BY CAST(ChargeDate AS TIMESTAMP)\n",
+        "            ),\n",
+        "            bounds AS (\n",
+        "              SELECT MAX(ds) AS max_ds FROM actuals\n",
+        "            ),\n",
+        "            predicted AS (\n",
+        "              SELECT\n",
+        "                ds,\n",
+        "                CAST(NULL AS DOUBLE) AS actual_cost,\n",
+        "                ROUND(cost_forecast, 2) AS forecast_cost,\n",
+        "                ROUND(cost_upper, 2) AS forecast_upper,\n",
+        "                ROUND(cost_lower, 2) AS forecast_lower\n",
+        "              FROM AI_FORECAST(\n",
+        "                TABLE(\n",
+        "                  SELECT ds, actual_cost AS cost FROM actuals\n",
+        "                ),\n",
+        "                horizon => (SELECT max_ds + INTERVAL 14 DAYS FROM bounds),\n",
+        "                time_col => 'ds',\n",
+        "                value_col => 'cost',\n",
+        "                parameters => '{\"global_floor\": 0}'\n",
+        "              )\n",
+        "            ),\n",
+        "            bridge AS (\n",
+        "              SELECT\n",
+        "                a.ds,\n",
+        "                a.actual_cost,\n",
+        "                a.actual_cost AS forecast_cost,\n",
+        "                a.actual_cost AS forecast_upper,\n",
+        "                a.actual_cost AS forecast_lower\n",
+        "              FROM actuals a\n",
+        "              INNER JOIN bounds b ON a.ds = b.max_ds\n",
+        "            )\n",
+        "            SELECT ds, actual_cost, CAST(NULL AS DOUBLE) AS forecast_cost, CAST(NULL AS DOUBLE) AS forecast_upper, CAST(NULL AS DOUBLE) AS forecast_lower\n",
+        "            FROM actuals\n",
+        "            WHERE ds < (SELECT max_ds FROM bounds)\n",
+        "            UNION ALL\n",
+        "            SELECT ds, actual_cost, forecast_cost, forecast_upper, forecast_lower FROM bridge\n",
+        "            UNION ALL\n",
+        "            SELECT ds, actual_cost, forecast_cost, forecast_upper, forecast_lower FROM predicted\n",
+        "            ORDER BY ds ASC\n"
+      ]
+    },
+    {
+      "name": "ds_ingestion_audit",
+      "displayName": "Data Ingestion & Hub Reconciliation",
+      "queryLines": [
+        "SELECT\n",
+        "              r.hub_storage_account AS HubStorageAccount,\n",
+        "              COALESCE(m.ftk_version, 'unknown') AS FtkVersion,\n",
+        "              r.source_layer AS SourceLayer,\n",
+        "              COALESCE(r.active_silver_layer, 'ingestion') AS ActiveSilverLayer,\n",
+        "              r.BillingMonth,\n",
+        "              DATE_FORMAT(r.BillingMonth, 'yyyy-MM (MMM)') AS BillingMonthLabel,\n",
+        "              COALESCE(r.SubAccountName, r.SubAccountId) AS SubAccountName,\n",
+        "              r.BillingCurrency,\n",
+        "              r.source_row_count AS HubRows,\n",
+        "              COALESCE(r.delta_row_count, 0) AS DeltaRows,\n",
+        "              CAST(ROUND(r.source_billed_cost, 4) AS DOUBLE) AS HubBilledCost,\n",
+        "              CAST(ROUND(COALESCE(r.delta_billed_cost, 0), 4) AS DOUBLE) AS DeltaBilledCost,\n",
+        "              CAST(ROUND(r.source_effective_cost, 4) AS DOUBLE) AS HubEffectiveCost,\n",
+        "              CAST(ROUND(COALESCE(r.delta_effective_cost, 0), 4) AS DOUBLE) AS DeltaEffectiveCost,\n",
+        "              CAST(ROUND(r.effective_cost_variance, 6) AS DOUBLE) AS Variance,\n",
+        "              r.reconciliation_status AS Status,\n",
+        "              r.verified_at AS VerifiedAt\n",
+        "            FROM `__CATALOG__`.`__SCHEMA__`.reconciliation_audit r\n",
+        "            LEFT JOIN `__CATALOG__`.`__SCHEMA__`.hub_metadata m\n",
+        "              ON r.hub_storage_account = m.storage_account\n",
+        "            ORDER BY r.BillingMonth DESC, r.hub_storage_account, r.source_layer, HubEffectiveCost DESC\n"
+      ]
+    },
+    {
+      "name": "ds_hub_meta",
+      "displayName": "Attached FinOps Hub Instances",
+      "queryLines": [
+        "SELECT\n",
+        "              storage_account AS HubStorageAccount,\n",
+        "              ftk_version AS FinOpsToolkitVersion,\n",
+        "              settings_found AS SettingsJsonFound,\n",
+        "              ingestion_parquet_files AS IngestionParquetFiles,\n",
+        "              raw_export_latest_files AS RawExportFiles,\n",
+        "              COALESCE(NULLIF(raw_export_container, ''), '(msexports empty / purged)') AS RawExportContainer,\n",
+        "              discovered_at AS LastDiscoveredAt\n",
+        "            FROM `__CATALOG__`.`__SCHEMA__`.hub_metadata\n",
+        "            ORDER BY ftk_version DESC\n"
+      ]
+    },
+    {
+      "name": "ds_rate_esr_monthly",
+      "displayName": "Monthly Rate Optimization & Effective Savings Rate",
+      "queryLines": [
+        "SELECT\n",
+        "              BillingMonth,\n",
+        "              DATE_FORMAT(BillingMonth, 'yyyy-MM (MMM)') AS BillingMonthLabel,\n",
+        "              CAST(ROUND(SUM(ListCost), 2) AS DOUBLE) AS ListCost,\n",
+        "              CAST(ROUND(SUM(ContractedCost), 2) AS DOUBLE) AS ContractedCost,\n",
+        "              CAST(ROUND(SUM(EffectiveCost), 2) AS DOUBLE) AS EffectiveCost,\n",
+        "              CAST(ROUND(SUM(BilledCost), 2) AS DOUBLE) AS BilledCost,\n",
+        "              CAST(ROUND(SUM(NegotiatedDiscountSavings), 2) AS DOUBLE) AS NegotiatedSavings,\n",
+        "              CAST(ROUND(SUM(CommitmentDiscountSavings), 2) AS DOUBLE) AS CommitmentSavings,\n",
+        "              CAST(ROUND(SUM(TotalSavings), 2) AS DOUBLE) AS TotalSavings,\n",
+        "              CAST(ROUND(CASE WHEN SUM(ListCost) > 0 THEN (SUM(TotalSavings) / SUM(ListCost)) * 100.0 ELSE 0.0 END, 3) AS DOUBLE) AS EffectiveSavingsRatePct,\n",
+        "              CAST(CASE WHEN SUM(ListCost) > 0 THEN SUM(TotalSavings) / SUM(ListCost) ELSE 0.0 END AS DOUBLE) AS EffectiveSavingsRateRatio\n",
+        "            FROM `__CATALOG__`.`__SCHEMA__`.v_primary_focus_costs\n",
+        "            WHERE BillingMonth IS NOT NULL\n",
+        "            GROUP BY BillingMonth, DATE_FORMAT(BillingMonth, 'yyyy-MM (MMM)')\n",
+        "            ORDER BY BillingMonth ASC\n"
+      ]
+    },
+    {
+      "name": "ds_sku_discounts",
+      "displayName": "SKU Rate & Discount Breakdown",
+      "queryLines": [
+        "SELECT\n",
+        "              COALESCE(SubAccountName, SubAccountId) AS SubAccountName,\n",
+        "              COALESCE(ResourceGroupName, '(subscription-level)') AS ResourceGroupName,\n",
+        "              ServiceCategory,\n",
+        "              ServiceName,\n",
+        "              COALESCE(SkuMeter, 'Unspecified') AS SkuMeter,\n",
+        "              COALESCE(SkuDescription, SkuMeter, ServiceName) AS SkuDescription,\n",
+        "              DiscountCategory,\n",
+        "              PricingCategory,\n",
+        "              CAST(ROUND(SUM(ConsumedQuantity), 2) AS DOUBLE) AS ConsumedQuantity,\n",
+        "              MAX(COALESCE(ConsumedUnit, 'Units')) AS ConsumedUnit,\n",
+        "              CAST(ROUND(SUM(ListCost), 2) AS DOUBLE) AS ListCost,\n",
+        "              CAST(ROUND(SUM(ContractedCost), 2) AS DOUBLE) AS ContractedCost,\n",
+        "              CAST(ROUND(SUM(EffectiveCost), 2) AS DOUBLE) AS EffectiveCost,\n",
+        "              CAST(ROUND(SUM(NegotiatedDiscountSavings), 2) AS DOUBLE) AS NegotiatedSavings,\n",
+        "              CAST(ROUND(SUM(CommitmentDiscountSavings), 2) AS DOUBLE) AS CommitmentSavings,\n",
+        "              CAST(ROUND(SUM(TotalSavings), 2) AS DOUBLE) AS TotalSavings,\n",
+        "              CAST(CASE WHEN SUM(ListCost) > 0 THEN SUM(TotalSavings) / SUM(ListCost) ELSE 0.0 END AS DOUBLE) AS DiscountPct\n",
+        "            FROM `__CATALOG__`.`__SCHEMA__`.v_primary_focus_costs\n",
+        "            GROUP BY\n",
+        "              COALESCE(SubAccountName, SubAccountId),\n",
+        "              COALESCE(ResourceGroupName, '(subscription-level)'),\n",
+        "              ServiceCategory,\n",
+        "              ServiceName,\n",
+        "              COALESCE(SkuMeter, 'Unspecified'),\n",
+        "              COALESCE(SkuDescription, SkuMeter, ServiceName),\n",
+        "              DiscountCategory,\n",
+        "              PricingCategory\n",
+        "            ORDER BY EffectiveCost DESC\n"
+      ]
+    },
+    {
+      "name": "ds_ahb_licensing",
+      "displayName": "Licensing, Azure Hybrid Benefit & Compute vCPU Capacity",
+      "queryLines": [
+        "WITH compute_rows AS (\n",
+        "              SELECT\n",
+        "                COALESCE(NULLIF(ResourceId, ''), CONCAT(SubAccountId, '/', ServiceName, '/', SkuMeter)) AS ResourceKey,\n",
+        "                COALESCE(NULLIF(ResourceName, '(unallocated)'), SkuMeter) AS ResourceName,\n",
+        "                ResourceType,\n",
+        "                COALESCE(SubAccountName, SubAccountId) AS SubAccountName,\n",
+        "                COALESCE(ResourceGroupName, '(subscription-level)') AS ResourceGroupName,\n",
+        "                ServiceName,\n",
+        "                COALESCE(SkuInstanceType, SkuMeter) AS SkuInstanceType,\n",
+        "                COALESCE(SkuLicenseType, 'Other Service') AS SkuLicenseType,\n",
+        "                COALESCE(SkuLicenseStatus, 'Not Applicable') AS SkuLicenseStatus,\n",
+        "                COALESCE(SkuCoreCount, 0) AS SkuCoreCount,\n",
+        "                COALESCE(SkuLicenseQuantity, 0) AS RequiredLicenseCores,\n",
+        "                COALESCE(SkuLicenseUnusedQuantity, 0) AS UnusedLicenseCores,\n",
+        "                ChargePeriodStart,\n",
+        "                CAST(COALESCE(ConsumedQuantity, 0) AS DOUBLE) AS ConsumedQuantity,\n",
+        "                CAST(COALESCE(ConsumedCoreHours, 0) AS DOUBLE) AS ConsumedCoreHours,\n",
+        "                CAST(EffectiveCost AS DOUBLE) AS EffectiveCost\n",
+        "              FROM `__CATALOG__`.`__SCHEMA__`.v_primary_focus_costs\n",
+        "              WHERE SkuLicenseType IS NOT NULL\n",
+        "                 OR ServiceCategory = 'Compute'\n",
+        "                 OR ServiceName ILIKE '%SQL%'\n",
+        "            )\n",
+        "            SELECT\n",
+        "              ResourceKey,\n",
+        "              MAX_BY(ResourceName, ChargePeriodStart) AS ResourceName,\n",
+        "              MAX_BY(ResourceType, ChargePeriodStart) AS ResourceType,\n",
+        "              MAX_BY(SubAccountName, ChargePeriodStart) AS SubAccountName,\n",
+        "              MAX_BY(ResourceGroupName, ChargePeriodStart) AS ResourceGroupName,\n",
+        "              MAX_BY(ServiceName, ChargePeriodStart) AS ServiceName,\n",
+        "              MAX_BY(SkuInstanceType, ChargePeriodStart) AS SkuInstanceType,\n",
+        "              MAX_BY(SkuLicenseType, ChargePeriodStart) AS SkuLicenseType,\n",
+        "              MAX_BY(SkuLicenseStatus, ChargePeriodStart) AS SkuLicenseStatus,\n",
+        "              MAX_BY(SkuCoreCount, ChargePeriodStart) AS SkuCoreCount,\n",
+        "              MAX_BY(RequiredLicenseCores, ChargePeriodStart) AS RequiredLicenseCores,\n",
+        "              MAX_BY(UnusedLicenseCores, ChargePeriodStart) AS UnusedLicenseCores,\n",
+        "              ROUND(SUM(ConsumedQuantity), 2) AS ConsumedHours,\n",
+        "              ROUND(SUM(ConsumedCoreHours), 2) AS ConsumedCoreHours,\n",
+        "              ROUND(SUM(EffectiveCost), 2) AS EffectiveCost,\n",
+        "              CASE WHEN MAX_BY(SkuLicenseStatus, ChargePeriodStart) IN ('Enabled', 'Not Enabled') THEN 1 ELSE 0 END AS IsAhbEligibleResource,\n",
+        "              CASE WHEN MAX_BY(SkuLicenseStatus, ChargePeriodStart) = 'Enabled' THEN 1 ELSE 0 END AS IsAhbEnabledResource,\n",
+        "              CASE WHEN MAX_BY(SkuLicenseStatus, ChargePeriodStart) = 'Not Enabled' THEN ROUND(SUM(EffectiveCost), 2) ELSE 0.0 END AS AhbCandidateSpend\n",
+        "            FROM compute_rows\n",
+        "            GROUP BY ResourceKey\n",
+        "            ORDER BY EffectiveCost DESC\n"
+      ]
+    },
+    {
+      "name": "ds_budget_monthly",
+      "displayName": "Budgeting, MoM Variance & Subscription Run-Rate",
+      "queryLines": [
+        "WITH sub_month AS (\n",
+        "              SELECT\n",
+        "                BillingMonth,\n",
+        "                DATE_FORMAT(BillingMonth, 'yyyy-MM (MMM)') AS BillingMonthLabel,\n",
+        "                COALESCE(SubAccountName, SubAccountId) AS SubAccountName,\n",
+        "                COUNT(DISTINCT ChargeDate) AS ActiveDaysInMonth,\n",
+        "                DAY(LAST_DAY(BillingMonth)) AS CalendarDaysInMonth,\n",
+        "                CAST(ROUND(SUM(ListCost), 2) AS DOUBLE) AS ListCost,\n",
+        "                CAST(ROUND(SUM(ContractedCost), 2) AS DOUBLE) AS ContractedCost,\n",
+        "                CAST(ROUND(SUM(EffectiveCost), 2) AS DOUBLE) AS EffectiveCost,\n",
+        "                CAST(ROUND(SUM(BilledCost), 2) AS DOUBLE) AS BilledCost,\n",
+        "                CAST(ROUND(SUM(NegotiatedDiscountSavings), 2) AS DOUBLE) AS NegotiatedSavings,\n",
+        "                CAST(ROUND(SUM(CommitmentDiscountSavings), 2) AS DOUBLE) AS CommitmentSavings,\n",
+        "                CAST(ROUND(SUM(TotalSavings), 2) AS DOUBLE) AS TotalSavings\n",
+        "              FROM `__CATALOG__`.`__SCHEMA__`.v_primary_focus_costs\n",
+        "              WHERE BillingMonth IS NOT NULL\n",
+        "              GROUP BY BillingMonth, DATE_FORMAT(BillingMonth, 'yyyy-MM (MMM)'), COALESCE(SubAccountName, SubAccountId)\n",
+        "            ),\n",
+        "            with_lag AS (\n",
+        "              SELECT\n",
+        "                *,\n",
+        "                LAG(EffectiveCost) OVER (PARTITION BY SubAccountName ORDER BY BillingMonth) AS PrevMonthEffectiveCost,\n",
+        "                LAG(BilledCost) OVER (PARTITION BY SubAccountName ORDER BY BillingMonth) AS PrevMonthBilledCost,\n",
+        "                MAX(BillingMonth) OVER () AS LatestBillingMonth\n",
+        "              FROM sub_month\n",
+        "            )\n",
+        "            SELECT\n",
+        "              BillingMonth,\n",
+        "              BillingMonthLabel,\n",
+        "              SubAccountName,\n",
+        "              ActiveDaysInMonth,\n",
+        "              CalendarDaysInMonth,\n",
+        "              ListCost,\n",
+        "              ContractedCost,\n",
+        "              EffectiveCost,\n",
+        "              BilledCost,\n",
+        "              NegotiatedSavings,\n",
+        "              CommitmentSavings,\n",
+        "              TotalSavings,\n",
+        "              COALESCE(PrevMonthEffectiveCost, 0.0) AS PrevMonthEffectiveCost,\n",
+        "              ROUND(EffectiveCost - COALESCE(PrevMonthEffectiveCost, EffectiveCost), 2) AS MoMVarianceCost,\n",
+        "              ROUND(CASE WHEN PrevMonthEffectiveCost > 0 THEN ((EffectiveCost - PrevMonthEffectiveCost) / PrevMonthEffectiveCost) * 100.0 ELSE 0.0 END, 2) AS MoMVariancePct,\n",
+        "              ROUND(CASE WHEN ActiveDaysInMonth > 0 THEN EffectiveCost / ActiveDaysInMonth ELSE 0.0 END, 2) AS DailyBurnRate,\n",
+        "              ROUND(CASE WHEN ActiveDaysInMonth > 0 THEN (EffectiveCost / ActiveDaysInMonth) * CalendarDaysInMonth ELSE EffectiveCost END, 2) AS ProjectedFullMonthCost,\n",
+        "              CASE WHEN BillingMonth = LatestBillingMonth THEN EffectiveCost ELSE 0.0 END AS LatestMonthEffectiveCost,\n",
+        "              CASE WHEN BillingMonth < LatestBillingMonth THEN EffectiveCost ELSE 0.0 END AS PriorMonthsEffectiveCost\n",
+        "            FROM with_lag\n",
+        "            ORDER BY BillingMonth DESC, EffectiveCost DESC\n"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "global_filters",
+      "displayName": "Filters",
+      "pageType": "PAGE_TYPE_GLOBAL_FILTERS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "flt_charge_date",
+            "queries": [
+              {
+                "name": "q_flt_charge_date_0_ds_focus_daily",
+                "query": {
+                  "datasetName": "ds_focus_daily",
+                  "fields": [
+                    {
+                      "name": "ChargeDate",
+                      "expression": "`ChargeDate`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_flt_charge_date_1_ds_running_total",
+                "query": {
+                  "datasetName": "ds_running_total",
+                  "fields": [
+                    {
+                      "name": "ChargeDate",
+                      "expression": "`ChargeDate`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_flt_charge_date_2_ds_daily_anomaly",
+                "query": {
+                  "datasetName": "ds_daily_anomaly",
+                  "fields": [
+                    {
+                      "name": "ChargeDate",
+                      "expression": "`ChargeDate`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-date-range-picker",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "ChargeDate",
+                    "displayName": "Charge Date",
+                    "queryName": "q_flt_charge_date_0_ds_focus_daily"
+                  },
+                  {
+                    "fieldName": "ChargeDate",
+                    "displayName": "Charge Date",
+                    "queryName": "q_flt_charge_date_1_ds_running_total"
+                  },
+                  {
+                    "fieldName": "ChargeDate",
+                    "displayName": "Charge Date",
+                    "queryName": "q_flt_charge_date_2_ds_daily_anomaly"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Charge Date Range"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 4,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "flt_subscription",
+            "queries": [
+              {
+                "name": "q_flt_subscription_0_ds_focus_daily",
+                "query": {
+                  "datasetName": "ds_focus_daily",
+                  "fields": [
+                    {
+                      "name": "SubAccountName",
+                      "expression": "`SubAccountName`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_flt_subscription_1_ds_sku_discounts",
+                "query": {
+                  "datasetName": "ds_sku_discounts",
+                  "fields": [
+                    {
+                      "name": "SubAccountName",
+                      "expression": "`SubAccountName`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_flt_subscription_2_ds_ahb_licensing",
+                "query": {
+                  "datasetName": "ds_ahb_licensing",
+                  "fields": [
+                    {
+                      "name": "SubAccountName",
+                      "expression": "`SubAccountName`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_flt_subscription_3_ds_budget_monthly",
+                "query": {
+                  "datasetName": "ds_budget_monthly",
+                  "fields": [
+                    {
+                      "name": "SubAccountName",
+                      "expression": "`SubAccountName`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_flt_subscription_4_ds_ingestion_audit",
+                "query": {
+                  "datasetName": "ds_ingestion_audit",
+                  "fields": [
+                    {
+                      "name": "SubAccountName",
+                      "expression": "`SubAccountName`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "SubAccountName",
+                    "displayName": "Subscription",
+                    "queryName": "q_flt_subscription_0_ds_focus_daily"
+                  },
+                  {
+                    "fieldName": "SubAccountName",
+                    "displayName": "Subscription",
+                    "queryName": "q_flt_subscription_1_ds_sku_discounts"
+                  },
+                  {
+                    "fieldName": "SubAccountName",
+                    "displayName": "Subscription",
+                    "queryName": "q_flt_subscription_2_ds_ahb_licensing"
+                  },
+                  {
+                    "fieldName": "SubAccountName",
+                    "displayName": "Subscription",
+                    "queryName": "q_flt_subscription_3_ds_budget_monthly"
+                  },
+                  {
+                    "fieldName": "SubAccountName",
+                    "displayName": "Subscription",
+                    "queryName": "q_flt_subscription_4_ds_ingestion_audit"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Subscription"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 4,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "flt_service_category",
+            "queries": [
+              {
+                "name": "q_flt_service_category_0_ds_focus_daily",
+                "query": {
+                  "datasetName": "ds_focus_daily",
+                  "fields": [
+                    {
+                      "name": "ServiceCategory",
+                      "expression": "`ServiceCategory`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_flt_service_category_1_ds_sku_discounts",
+                "query": {
+                  "datasetName": "ds_sku_discounts",
+                  "fields": [
+                    {
+                      "name": "ServiceCategory",
+                      "expression": "`ServiceCategory`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "ServiceCategory",
+                    "displayName": "Service Category",
+                    "queryName": "q_flt_service_category_0_ds_focus_daily"
+                  },
+                  {
+                    "fieldName": "ServiceCategory",
+                    "displayName": "Service Category",
+                    "queryName": "q_flt_service_category_1_ds_sku_discounts"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Service Category"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 4,
+            "width": 4,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "flt_resource_group",
+            "queries": [
+              {
+                "name": "q_flt_resource_group_0_ds_focus_daily",
+                "query": {
+                  "datasetName": "ds_focus_daily",
+                  "fields": [
+                    {
+                      "name": "ResourceGroupName",
+                      "expression": "`ResourceGroupName`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_flt_resource_group_1_ds_sku_discounts",
+                "query": {
+                  "datasetName": "ds_sku_discounts",
+                  "fields": [
+                    {
+                      "name": "ResourceGroupName",
+                      "expression": "`ResourceGroupName`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_flt_resource_group_2_ds_ahb_licensing",
+                "query": {
+                  "datasetName": "ds_ahb_licensing",
+                  "fields": [
+                    {
+                      "name": "ResourceGroupName",
+                      "expression": "`ResourceGroupName`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "ResourceGroupName",
+                    "displayName": "Resource Group",
+                    "queryName": "q_flt_resource_group_0_ds_focus_daily"
+                  },
+                  {
+                    "fieldName": "ResourceGroupName",
+                    "displayName": "Resource Group",
+                    "queryName": "q_flt_resource_group_1_ds_sku_discounts"
+                  },
+                  {
+                    "fieldName": "ResourceGroupName",
+                    "displayName": "Resource Group",
+                    "queryName": "q_flt_resource_group_2_ds_ahb_licensing"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Resource Group"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 6,
+            "width": 4,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "flt_discount_category",
+            "queries": [
+              {
+                "name": "q_flt_discount_category_0_ds_focus_daily",
+                "query": {
+                  "datasetName": "ds_focus_daily",
+                  "fields": [
+                    {
+                      "name": "DiscountCategory",
+                      "expression": "`DiscountCategory`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_flt_discount_category_1_ds_sku_discounts",
+                "query": {
+                  "datasetName": "ds_sku_discounts",
+                  "fields": [
+                    {
+                      "name": "DiscountCategory",
+                      "expression": "`DiscountCategory`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "DiscountCategory",
+                    "displayName": "Discount Category",
+                    "queryName": "q_flt_discount_category_0_ds_focus_daily"
+                  },
+                  {
+                    "fieldName": "DiscountCategory",
+                    "displayName": "Discount Category",
+                    "queryName": "q_flt_discount_category_1_ds_sku_discounts"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Discount Category"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 8,
+            "width": 4,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "flt_tag_environment",
+            "queries": [
+              {
+                "name": "q_flt_tag_environment_0_ds_focus_daily",
+                "query": {
+                  "datasetName": "ds_focus_daily",
+                  "fields": [
+                    {
+                      "name": "TagEnvironment",
+                      "expression": "`TagEnvironment`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "TagEnvironment",
+                    "displayName": "Environment Tag",
+                    "queryName": "q_flt_tag_environment_0_ds_focus_daily"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Environment Tag"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 10,
+            "width": 4,
+            "height": 2
+          }
+        }
+      ]
+    },
+    {
+      "name": "about",
+      "displayName": "About",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "about_banner",
+            "multilineTextboxSpec": {
+              "lines": [
+                "# FinOps Hub \u2014 Azure Databricks Analytics Suite\n",
+                "\n",
+                "Full Databricks AI/BI port of the Microsoft FinOps Toolkit hub dashboard, powered by **Unity Catalog**, **FOCUS 1.2 Delta Lake**, and **Private Link ADLS Gen2**."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "about_kpi_eff",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_inventory_counts",
+                  "fields": [
+                    {
+                      "name": "AllTimeEffectiveCost",
+                      "expression": "`AllTimeEffectiveCost`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "AllTimeEffectiveCost",
+                  "displayName": "Effective Cost",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Monitored Effective Cost",
+                "showDescription": true,
+                "description": "Primary FinOps Hub (v14 FOCUS 1.2)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "about_kpi_subs",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_inventory_counts",
+                  "fields": [
+                    {
+                      "name": "SubscriptionsCount",
+                      "expression": "`SubscriptionsCount`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "SubscriptionsCount",
+                  "displayName": "Subscriptions"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Monitored Subscriptions",
+                "showDescription": true,
+                "description": "Active Azure Landing Zone subscriptions"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 2,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "about_kpi_rows",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_inventory_counts",
+                  "fields": [
+                    {
+                      "name": "TotalLineItems",
+                      "expression": "`TotalLineItems`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "TotalLineItems",
+                  "displayName": "FOCUS Charge Rows",
+                  "format": {
+                    "type": "number",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Reconciled FOCUS Rows",
+                "showDescription": true,
+                "description": "Normalized in focus_costs_silver"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 2,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "about_kpi_variance",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_inventory_counts",
+                  "fields": [
+                    {
+                      "name": "PrimaryIngestionVariance",
+                      "expression": "`PrimaryIngestionVariance`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "PrimaryIngestionVariance",
+                  "displayName": "Reconciliation Variance",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Hub-to-Delta Variance",
+                "showDescription": true,
+                "description": "Exact match ($0.00 variance = PASS)"
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 2,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "about_domains_left",
+            "multilineTextboxSpec": {
+              "lines": [
+                "### FinOps Framework Domains Included\n",
+                "\n",
+                "- **Understand (`Summary`, `Anomaly management`, `Data ingestion`):** Spend drivers across subscriptions, service categories, regions, resource groups, ML-powered 14-day `AI_FORECAST`, statistical Z-score spike detection, and ADLS-to-Delta reconciliation.\n",
+                "- **Optimize (`Rate optimization`, `Licensing + SaaS`):** Effective Savings Rate (ESR), negotiated & commitment discount attribution, undiscounted SKU candidates, Windows/SQL Server Azure Hybrid Benefit (AHB) eligibility, and vCPU core-hour utilization."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 5,
+            "width": 6,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "about_domains_right",
+            "multilineTextboxSpec": {
+              "lines": [
+                "### Financial Governance & Operations\n",
+                "\n",
+                "- **Quantify (`Budgeting`):** Cumulative daily burn-up vs. prior month, subscription run-rate projections, and month-over-month budget variance.\n",
+                "- **Manage (`Invoicing + chargeback`):** Billed vs. effective invoice reconciliation, MoM % delta, and cost allocation by `environment` and `workload` tags.\n",
+                "- **Tip:** Use the **Filters** icon at the top-left to slice all interactive pages by Date Range, Subscription, Service Category, Resource Group, Discount Type, or Environment Tag."
+              ]
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 5,
+            "width": 6,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "about_hubs_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_hub_meta",
+                  "fields": [
+                    {
+                      "name": "HubStorageAccount",
+                      "expression": "`HubStorageAccount`"
+                    },
+                    {
+                      "name": "FinOpsToolkitVersion",
+                      "expression": "`FinOpsToolkitVersion`"
+                    },
+                    {
+                      "name": "SettingsJsonFound",
+                      "expression": "`SettingsJsonFound`"
+                    },
+                    {
+                      "name": "IngestionParquetFiles",
+                      "expression": "`IngestionParquetFiles`"
+                    },
+                    {
+                      "name": "RawExportFiles",
+                      "expression": "`RawExportFiles`"
+                    },
+                    {
+                      "name": "RawExportContainer",
+                      "expression": "`RawExportContainer`"
+                    },
+                    {
+                      "name": "LastDiscoveredAt",
+                      "expression": "`LastDiscoveredAt`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "HubStorageAccount",
+                    "displayName": "Storage Account"
+                  },
+                  {
+                    "fieldName": "FinOpsToolkitVersion",
+                    "displayName": "Toolkit Version"
+                  },
+                  {
+                    "fieldName": "SettingsJsonFound",
+                    "displayName": "settings.json"
+                  },
+                  {
+                    "fieldName": "IngestionParquetFiles",
+                    "displayName": "Ingestion Parquet Files"
+                  },
+                  {
+                    "fieldName": "RawExportFiles",
+                    "displayName": "Raw Export Files"
+                  },
+                  {
+                    "fieldName": "RawExportContainer",
+                    "displayName": "Raw Container"
+                  },
+                  {
+                    "fieldName": "LastDiscoveredAt",
+                    "displayName": "Last Synced (UTC)"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Attached FinOps Hub Storage Instances"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 9,
+            "width": 12,
+            "height": 4
+          }
+        }
+      ]
+    },
+    {
+      "name": "summary",
+      "displayName": "Summary",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "sum_hdr",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Understand \u2014 Cost & Usage Summary\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "sum_kpi_effective",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_focus_daily",
+                  "fields": [
+                    {
+                      "name": "sum(EffectiveCost)",
+                      "expression": "SUM(`EffectiveCost`)"
+                    },
+                    {
+                      "name": "daily(ChargeDate)",
+                      "expression": "DATE_TRUNC(\"DAY\", `ChargeDate`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(EffectiveCost)",
+                  "displayName": "Effective Cost",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                },
+                "period": {
+                  "fieldName": "daily(ChargeDate)"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Effective Cost"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 1,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "sum_kpi_billed",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_focus_daily",
+                  "fields": [
+                    {
+                      "name": "sum(BilledCost)",
+                      "expression": "SUM(`BilledCost`)"
+                    },
+                    {
+                      "name": "daily(ChargeDate)",
+                      "expression": "DATE_TRUNC(\"DAY\", `ChargeDate`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(BilledCost)",
+                  "displayName": "Billed Cost",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                },
+                "period": {
+                  "fieldName": "daily(ChargeDate)"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Billed Cost"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 1,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "sum_kpi_savings",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_focus_daily",
+                  "fields": [
+                    {
+                      "name": "sum(TotalSavings)",
+                      "expression": "SUM(`TotalSavings`)"
+                    },
+                    {
+                      "name": "daily(ChargeDate)",
+                      "expression": "DATE_TRUNC(\"DAY\", `ChargeDate`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(TotalSavings)",
+                  "displayName": "Total Savings",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                },
+                "period": {
+                  "fieldName": "daily(ChargeDate)"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Total Savings"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 1,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "sum_kpi_resources",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_inventory_counts",
+                  "fields": [
+                    {
+                      "name": "ResourcesCount",
+                      "expression": "`ResourcesCount`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "ResourcesCount",
+                  "displayName": "Distinct Resources"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Active Resources",
+                "showDescription": true,
+                "description": "Across all monitored subscriptions"
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 1,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "sum_monthly_by_cat",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_focus_daily",
+                  "fields": [
+                    {
+                      "name": "BillingMonthLabel",
+                      "expression": "`BillingMonthLabel`"
+                    },
+                    {
+                      "name": "sum(EffectiveCost)",
+                      "expression": "SUM(`EffectiveCost`)"
+                    },
+                    {
+                      "name": "ServiceCategory",
+                      "expression": "`ServiceCategory`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "BillingMonthLabel",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Billing Month"
+                },
+                "y": {
+                  "fieldName": "sum(EffectiveCost)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Effective Cost ($)",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                },
+                "color": {
+                  "fieldName": "ServiceCategory",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Service Category"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Monthly Effective Cost by Service Category"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 4,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "sum_running_total_area",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_running_total",
+                  "fields": [
+                    {
+                      "name": "DayOfMonth",
+                      "expression": "`DayOfMonth`"
+                    },
+                    {
+                      "name": "sum(RunningCostPlusSavings)",
+                      "expression": "SUM(`RunningCostPlusSavings`)"
+                    },
+                    {
+                      "name": "BillingMonthLabel",
+                      "expression": "`BillingMonthLabel`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "area",
+              "encodings": {
+                "x": {
+                  "fieldName": "DayOfMonth",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Day of Month"
+                },
+                "y": {
+                  "fieldName": "sum(RunningCostPlusSavings)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Cumulative Cost + Savings ($)",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                },
+                "color": {
+                  "fieldName": "BillingMonthLabel",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Month"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Cost + Savings Cumulative Running Total by Day of Month"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 4,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "sum_daily_by_sub",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_focus_daily",
+                  "fields": [
+                    {
+                      "name": "ChargeDate",
+                      "expression": "`ChargeDate`"
+                    },
+                    {
+                      "name": "sum(EffectiveCost)",
+                      "expression": "SUM(`EffectiveCost`)"
+                    },
+                    {
+                      "name": "SubAccountName",
+                      "expression": "`SubAccountName`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "ChargeDate",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "Date"
+                },
+                "y": {
+                  "fieldName": "sum(EffectiveCost)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Effective Cost ($)",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                },
+                "color": {
+                  "fieldName": "SubAccountName",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Subscription"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Daily Spend Trend by Subscription"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 9,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "sum_by_region",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_focus_daily",
+                  "fields": [
+                    {
+                      "name": "BillingMonthLabel",
+                      "expression": "`BillingMonthLabel`"
+                    },
+                    {
+                      "name": "sum(EffectiveCost)",
+                      "expression": "SUM(`EffectiveCost`)"
+                    },
+                    {
+                      "name": "RegionName",
+                      "expression": "`RegionName`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "BillingMonthLabel",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Billing Month"
+                },
+                "y": {
+                  "fieldName": "sum(EffectiveCost)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Effective Cost ($)",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                },
+                "color": {
+                  "fieldName": "RegionName",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Region"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Monthly Trend by Azure Region"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 9,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "sum_top_services",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_focus_daily",
+                  "fields": [
+                    {
+                      "name": "ServiceName",
+                      "expression": "`ServiceName`"
+                    },
+                    {
+                      "name": "sum(EffectiveCost)",
+                      "expression": "SUM(`EffectiveCost`)"
+                    },
+                    {
+                      "name": "ServiceCategory",
+                      "expression": "`ServiceCategory`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "sum(EffectiveCost)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Effective Cost ($)",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "ServiceName",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "value"
+                    }
+                  },
+                  "displayName": "Service"
+                },
+                "color": {
+                  "fieldName": "ServiceCategory",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Category"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Effective Cost by Azure Service"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 14,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "sum_top_resource_types",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_focus_daily",
+                  "fields": [
+                    {
+                      "name": "ResourceType",
+                      "expression": "`ResourceType`"
+                    },
+                    {
+                      "name": "sum(EffectiveCost)",
+                      "expression": "SUM(`EffectiveCost`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "sum(EffectiveCost)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Effective Cost ($)",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "ResourceType",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "value"
+                    }
+                  },
+                  "displayName": "Resource Type"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Effective Cost by Resource Type"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 14,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "sum_rg_resource_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_focus_daily",
+                  "fields": [
+                    {
+                      "name": "BillingMonthLabel",
+                      "expression": "`BillingMonthLabel`"
+                    },
+                    {
+                      "name": "SubAccountName",
+                      "expression": "`SubAccountName`"
+                    },
+                    {
+                      "name": "ResourceGroupName",
+                      "expression": "`ResourceGroupName`"
+                    },
+                    {
+                      "name": "ServiceCategory",
+                      "expression": "`ServiceCategory`"
+                    },
+                    {
+                      "name": "ServiceName",
+                      "expression": "`ServiceName`"
+                    },
+                    {
+                      "name": "RegionName",
+                      "expression": "`RegionName`"
+                    },
+                    {
+                      "name": "sum(EffectiveCost)",
+                      "expression": "SUM(`EffectiveCost`)"
+                    },
+                    {
+                      "name": "sum(BilledCost)",
+                      "expression": "SUM(`BilledCost`)"
+                    },
+                    {
+                      "name": "sum(TotalSavings)",
+                      "expression": "SUM(`TotalSavings`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "BillingMonthLabel",
+                    "displayName": "Month"
+                  },
+                  {
+                    "fieldName": "SubAccountName",
+                    "displayName": "Subscription"
+                  },
+                  {
+                    "fieldName": "ResourceGroupName",
+                    "displayName": "Resource Group"
+                  },
+                  {
+                    "fieldName": "ServiceCategory",
+                    "displayName": "Category"
+                  },
+                  {
+                    "fieldName": "ServiceName",
+                    "displayName": "Service"
+                  },
+                  {
+                    "fieldName": "RegionName",
+                    "displayName": "Region"
+                  },
+                  {
+                    "fieldName": "sum(EffectiveCost)",
+                    "displayName": "Effective Cost",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "sum(BilledCost)",
+                    "displayName": "Billed Cost",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "sum(TotalSavings)",
+                    "displayName": "Total Savings",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Cost Breakdown by Subscription, Resource Group & Service"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 20,
+            "width": 12,
+            "height": 6
+          }
+        }
+      ]
+    },
+    {
+      "name": "anomaly_management",
+      "displayName": "Anomaly management",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "anom_hdr",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Understand \u2014 Anomaly Management & 14-Day AI Spend Forecast\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "anom_kpi_peak",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_daily_anomaly",
+                  "fields": [
+                    {
+                      "name": "max(EffectiveCost)",
+                      "expression": "MAX(`EffectiveCost`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "max(EffectiveCost)",
+                  "displayName": "Peak Daily Spend",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Peak Daily Spend"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 1,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "anom_kpi_avg",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_daily_anomaly",
+                  "fields": [
+                    {
+                      "name": "avg(EffectiveCost)",
+                      "expression": "AVG(`EffectiveCost`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "avg(EffectiveCost)",
+                  "displayName": "Average Daily Spend",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Average Daily Spend"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 1,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "anom_kpi_max_dod",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_daily_anomaly",
+                  "fields": [
+                    {
+                      "name": "max(DoDChangePct)",
+                      "expression": "MAX(`DoDChangePct`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "max(DoDChangePct)",
+                  "displayName": "Max DoD Increase (%)",
+                  "format": {
+                    "type": "number-plain",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    },
+                    "suffix": "%"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Max Daily Spike (%)"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 1,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "anom_kpi_spikes",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_daily_anomaly",
+                  "fields": [
+                    {
+                      "name": "sum(IsSpikeAnomaly)",
+                      "expression": "SUM(`IsSpikeAnomaly`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(IsSpikeAnomaly)",
+                  "displayName": "Spike Days"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Flagged Spike Days (Z >= 1.8)"
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 1,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "anom_ai_forecast",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_cost_forecast",
+                  "fields": [
+                    {
+                      "name": "ds",
+                      "expression": "`ds`"
+                    },
+                    {
+                      "name": "actual_cost",
+                      "expression": "`actual_cost`"
+                    },
+                    {
+                      "name": "forecast_cost",
+                      "expression": "`forecast_cost`"
+                    },
+                    {
+                      "name": "forecast_upper",
+                      "expression": "`forecast_upper`"
+                    },
+                    {
+                      "name": "forecast_lower",
+                      "expression": "`forecast_lower`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "forecast-line",
+              "encodings": {
+                "x": {
+                  "fieldName": "ds",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "Date"
+                },
+                "y": {
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "original": {
+                    "fieldName": "actual_cost",
+                    "displayName": "Actual Spend ($)"
+                  },
+                  "prediction": {
+                    "fieldName": "forecast_cost",
+                    "displayName": "AI Forecast ($)"
+                  },
+                  "predictionUpper": {
+                    "fieldName": "forecast_upper"
+                  },
+                  "predictionLower": {
+                    "fieldName": "forecast_lower"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "14-Day AI Spend Forecast (Databricks AI_FORECAST with Confidence Band)",
+                "showDescription": true,
+                "description": "Projects 14 days beyond latest ingested Cost Management date using Databricks built-in AI_FORECAST"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 4,
+            "width": 12,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "anom_daily_combo",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_daily_anomaly",
+                  "fields": [
+                    {
+                      "name": "ChargeDate",
+                      "expression": "`ChargeDate`"
+                    },
+                    {
+                      "name": "sum(EffectiveCost)",
+                      "expression": "SUM(`EffectiveCost`)"
+                    },
+                    {
+                      "name": "avg(DoDChangePct)",
+                      "expression": "AVG(`DoDChangePct`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "combo",
+              "encodings": {
+                "x": {
+                  "fieldName": "ChargeDate",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "Date"
+                },
+                "y": {
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "primary": {
+                    "fields": [
+                      {
+                        "fieldName": "sum(EffectiveCost)",
+                        "displayName": "Daily Effective Cost ($)"
+                      }
+                    ]
+                  },
+                  "secondary": {
+                    "fields": [
+                      {
+                        "fieldName": "avg(DoDChangePct)",
+                        "displayName": "DoD Change (%)"
+                      }
+                    ]
+                  }
+                },
+                "label": {
+                  "show": false
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Daily Spend vs. Day-over-Day % Change"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 10,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "anom_daily_sub_stack",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_focus_daily",
+                  "fields": [
+                    {
+                      "name": "ChargeDate",
+                      "expression": "`ChargeDate`"
+                    },
+                    {
+                      "name": "sum(EffectiveCost)",
+                      "expression": "SUM(`EffectiveCost`)"
+                    },
+                    {
+                      "name": "SubAccountName",
+                      "expression": "`SubAccountName`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "ChargeDate",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "Date"
+                },
+                "y": {
+                  "fieldName": "sum(EffectiveCost)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Effective Cost ($)",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                },
+                "color": {
+                  "fieldName": "SubAccountName",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Subscription"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Daily Spend Trend by Subscription"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 10,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "anom_log_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_daily_anomaly",
+                  "fields": [
+                    {
+                      "name": "ChargeDate",
+                      "expression": "`ChargeDate`"
+                    },
+                    {
+                      "name": "AnomalyStatus",
+                      "expression": "`AnomalyStatus`"
+                    },
+                    {
+                      "name": "EffectiveCost",
+                      "expression": "`EffectiveCost`"
+                    },
+                    {
+                      "name": "PrevDayCost",
+                      "expression": "`PrevDayCost`"
+                    },
+                    {
+                      "name": "DoDChangePct",
+                      "expression": "`DoDChangePct`"
+                    },
+                    {
+                      "name": "Rolling7dAvg",
+                      "expression": "`Rolling7dAvg`"
+                    },
+                    {
+                      "name": "ZScore",
+                      "expression": "`ZScore`"
+                    },
+                    {
+                      "name": "ActiveSubscriptions",
+                      "expression": "`ActiveSubscriptions`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "ChargeDate",
+                    "displayName": "Date"
+                  },
+                  {
+                    "fieldName": "AnomalyStatus",
+                    "displayName": "Status"
+                  },
+                  {
+                    "fieldName": "EffectiveCost",
+                    "displayName": "Effective Cost",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "PrevDayCost",
+                    "displayName": "Prior Day Cost",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "DoDChangePct",
+                    "displayName": "DoD Change (%)"
+                  },
+                  {
+                    "fieldName": "Rolling7dAvg",
+                    "displayName": "7-Day Rolling Avg",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "ZScore",
+                    "displayName": "Z-Score (14d)"
+                  },
+                  {
+                    "fieldName": "ActiveSubscriptions",
+                    "displayName": "Active Subscriptions"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Daily Spend Anomaly & Z-Score Log"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 15,
+            "width": 12,
+            "height": 6
+          }
+        }
+      ]
+    },
+    {
+      "name": "data_ingestion",
+      "displayName": "Data ingestion",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "ing_hdr",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Understand \u2014 FinOps Hub Data Ingestion & Delta Reconciliation\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "ing_kpi_hubs",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_inventory_counts",
+                  "fields": [
+                    {
+                      "name": "AttachedHubsCount",
+                      "expression": "`AttachedHubsCount`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "AttachedHubsCount",
+                  "displayName": "Attached Hubs"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Attached FinOps Hubs"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 1,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "ing_kpi_months",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_inventory_counts",
+                  "fields": [
+                    {
+                      "name": "IngestedMonths",
+                      "expression": "`IngestedMonths`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "IngestedMonths",
+                  "displayName": "Months"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Ingested Billing Months"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 1,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "ing_kpi_days",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_inventory_counts",
+                  "fields": [
+                    {
+                      "name": "IngestedDays",
+                      "expression": "`IngestedDays`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "IngestedDays",
+                  "displayName": "Days"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Ingested Charge Days"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 1,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "ing_kpi_var",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_inventory_counts",
+                  "fields": [
+                    {
+                      "name": "PrimaryIngestionVariance",
+                      "expression": "`PrimaryIngestionVariance`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "PrimaryIngestionVariance",
+                  "displayName": "Variance ($)",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Ingestion Layer Variance"
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 1,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "ing_rows_by_hub",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_ingestion_audit",
+                  "fields": [
+                    {
+                      "name": "BillingMonthLabel",
+                      "expression": "`BillingMonthLabel`"
+                    },
+                    {
+                      "name": "sum(HubRows)",
+                      "expression": "SUM(`HubRows`)"
+                    },
+                    {
+                      "name": "HubStorageAccount",
+                      "expression": "`HubStorageAccount`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "BillingMonthLabel",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Billing Month"
+                },
+                "y": {
+                  "fieldName": "sum(HubRows)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Row Count"
+                },
+                "color": {
+                  "fieldName": "HubStorageAccount",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Hub Storage Account"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Ingested Rows by Hub Storage Account & Layer"
+              },
+              "mark": {
+                "layout": "group"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 4,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "ing_cost_alignment",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_rate_esr_monthly",
+                  "fields": [
+                    {
+                      "name": "BillingMonthLabel",
+                      "expression": "`BillingMonthLabel`"
+                    },
+                    {
+                      "name": "ListCost",
+                      "expression": "`ListCost`"
+                    },
+                    {
+                      "name": "ContractedCost",
+                      "expression": "`ContractedCost`"
+                    },
+                    {
+                      "name": "EffectiveCost",
+                      "expression": "`EffectiveCost`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "BillingMonthLabel",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Billing Month"
+                },
+                "y": {
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "fields": [
+                    {
+                      "fieldName": "ListCost",
+                      "displayName": "List Cost ($)"
+                    },
+                    {
+                      "fieldName": "ContractedCost",
+                      "displayName": "Contracted Cost ($)"
+                    },
+                    {
+                      "fieldName": "EffectiveCost",
+                      "displayName": "Effective Cost ($)"
+                    }
+                  ]
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Summary of List, Contracted & Effective Cost Alignment"
+              },
+              "mark": {
+                "layout": "group"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 4,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "ing_hub_meta_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_hub_meta",
+                  "fields": [
+                    {
+                      "name": "HubStorageAccount",
+                      "expression": "`HubStorageAccount`"
+                    },
+                    {
+                      "name": "FinOpsToolkitVersion",
+                      "expression": "`FinOpsToolkitVersion`"
+                    },
+                    {
+                      "name": "IngestionParquetFiles",
+                      "expression": "`IngestionParquetFiles`"
+                    },
+                    {
+                      "name": "RawExportFiles",
+                      "expression": "`RawExportFiles`"
+                    },
+                    {
+                      "name": "RawExportContainer",
+                      "expression": "`RawExportContainer`"
+                    },
+                    {
+                      "name": "LastDiscoveredAt",
+                      "expression": "`LastDiscoveredAt`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "HubStorageAccount",
+                    "displayName": "Hub Storage Account"
+                  },
+                  {
+                    "fieldName": "FinOpsToolkitVersion",
+                    "displayName": "FTK Version"
+                  },
+                  {
+                    "fieldName": "IngestionParquetFiles",
+                    "displayName": "Ingestion Parquet Files"
+                  },
+                  {
+                    "fieldName": "RawExportFiles",
+                    "displayName": "Latest Raw Export Files"
+                  },
+                  {
+                    "fieldName": "RawExportContainer",
+                    "displayName": "Raw Export Container"
+                  },
+                  {
+                    "fieldName": "LastDiscoveredAt",
+                    "displayName": "Last Synced (UTC)"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "FinOps Hub Instance Configuration (config/settings.json)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 9,
+            "width": 12,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "ing_recon_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_ingestion_audit",
+                  "fields": [
+                    {
+                      "name": "HubStorageAccount",
+                      "expression": "`HubStorageAccount`"
+                    },
+                    {
+                      "name": "FtkVersion",
+                      "expression": "`FtkVersion`"
+                    },
+                    {
+                      "name": "SourceLayer",
+                      "expression": "`SourceLayer`"
+                    },
+                    {
+                      "name": "BillingMonthLabel",
+                      "expression": "`BillingMonthLabel`"
+                    },
+                    {
+                      "name": "SubAccountName",
+                      "expression": "`SubAccountName`"
+                    },
+                    {
+                      "name": "HubRows",
+                      "expression": "`HubRows`"
+                    },
+                    {
+                      "name": "DeltaRows",
+                      "expression": "`DeltaRows`"
+                    },
+                    {
+                      "name": "HubEffectiveCost",
+                      "expression": "`HubEffectiveCost`"
+                    },
+                    {
+                      "name": "DeltaEffectiveCost",
+                      "expression": "`DeltaEffectiveCost`"
+                    },
+                    {
+                      "name": "Variance",
+                      "expression": "`Variance`"
+                    },
+                    {
+                      "name": "Status",
+                      "expression": "`Status`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "HubStorageAccount",
+                    "displayName": "Hub Storage"
+                  },
+                  {
+                    "fieldName": "FtkVersion",
+                    "displayName": "FTK Ver"
+                  },
+                  {
+                    "fieldName": "SourceLayer",
+                    "displayName": "Source Layer"
+                  },
+                  {
+                    "fieldName": "BillingMonthLabel",
+                    "displayName": "Billing Month"
+                  },
+                  {
+                    "fieldName": "SubAccountName",
+                    "displayName": "Subscription"
+                  },
+                  {
+                    "fieldName": "HubRows",
+                    "displayName": "Hub Rows"
+                  },
+                  {
+                    "fieldName": "DeltaRows",
+                    "displayName": "Delta Rows"
+                  },
+                  {
+                    "fieldName": "HubEffectiveCost",
+                    "displayName": "Hub Effective ($)",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "DeltaEffectiveCost",
+                    "displayName": "Delta Effective ($)",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "Variance",
+                    "displayName": "Variance ($)"
+                  },
+                  {
+                    "fieldName": "Status",
+                    "displayName": "Status"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "FinOps Hub ADLS vs. Databricks Delta Reconciliation Audit"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 13,
+            "width": 12,
+            "height": 7
+          }
+        }
+      ]
+    },
+    {
+      "name": "rate_optimization",
+      "displayName": "Rate optimization",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "rate_hdr",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Optimize \u2014 Rate Optimization, Discounts & Effective Savings Rate (ESR)\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "rate_kpi_esr",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_inventory_counts",
+                  "fields": [
+                    {
+                      "name": "OverallESR",
+                      "expression": "`OverallESR`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "OverallESR",
+                  "displayName": "Effective Savings Rate",
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Effective Savings Rate (ESR)",
+                "showDescription": true,
+                "description": "(List Cost - Effective Cost) / List Cost"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 1,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "rate_kpi_total_sav",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_focus_daily",
+                  "fields": [
+                    {
+                      "name": "sum(TotalSavings)",
+                      "expression": "SUM(`TotalSavings`)"
+                    },
+                    {
+                      "name": "daily(ChargeDate)",
+                      "expression": "DATE_TRUNC(\"DAY\", `ChargeDate`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(TotalSavings)",
+                  "displayName": "Total Savings",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                },
+                "period": {
+                  "fieldName": "daily(ChargeDate)"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Total Realized Savings"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 1,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "rate_kpi_neg_sav",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_focus_daily",
+                  "fields": [
+                    {
+                      "name": "sum(NegotiatedSavings)",
+                      "expression": "SUM(`NegotiatedSavings`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(NegotiatedSavings)",
+                  "displayName": "Negotiated Savings",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Negotiated Discount Savings"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 1,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "rate_kpi_comm_sav",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_focus_daily",
+                  "fields": [
+                    {
+                      "name": "sum(CommitmentSavings)",
+                      "expression": "SUM(`CommitmentSavings`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(CommitmentSavings)",
+                  "displayName": "Commitment Savings",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Commitment Discount Savings"
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 1,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "rate_discount_share_pie",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_focus_daily",
+                  "fields": [
+                    {
+                      "name": "DiscountCategory",
+                      "expression": "`DiscountCategory`"
+                    },
+                    {
+                      "name": "sum(EffectiveCost)",
+                      "expression": "SUM(`EffectiveCost`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "pie",
+              "encodings": {
+                "angle": {
+                  "fieldName": "sum(EffectiveCost)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Effective Cost ($)"
+                },
+                "color": {
+                  "fieldName": "DiscountCategory",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Discount Category"
+                },
+                "label": {
+                  "show": true
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Effective Spend Share by Discount Category"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 4,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "rate_esr_combo",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_rate_esr_monthly",
+                  "fields": [
+                    {
+                      "name": "BillingMonthLabel",
+                      "expression": "`BillingMonthLabel`"
+                    },
+                    {
+                      "name": "sum(TotalSavings)",
+                      "expression": "SUM(`TotalSavings`)"
+                    },
+                    {
+                      "name": "avg(EffectiveSavingsRatePct)",
+                      "expression": "AVG(`EffectiveSavingsRatePct`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "combo",
+              "encodings": {
+                "x": {
+                  "fieldName": "BillingMonthLabel",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Billing Month"
+                },
+                "y": {
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "primary": {
+                    "fields": [
+                      {
+                        "fieldName": "sum(TotalSavings)",
+                        "displayName": "Total Savings ($)"
+                      }
+                    ]
+                  },
+                  "secondary": {
+                    "fields": [
+                      {
+                        "fieldName": "avg(EffectiveSavingsRatePct)",
+                        "displayName": "ESR (%)"
+                      }
+                    ]
+                  }
+                },
+                "label": {
+                  "show": false
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Monthly Realized Savings ($) & Effective Savings Rate (%)"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 4,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "rate_daily_discount_area",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_focus_daily",
+                  "fields": [
+                    {
+                      "name": "ChargeDate",
+                      "expression": "`ChargeDate`"
+                    },
+                    {
+                      "name": "sum(EffectiveCost)",
+                      "expression": "SUM(`EffectiveCost`)"
+                    },
+                    {
+                      "name": "DiscountCategory",
+                      "expression": "`DiscountCategory`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "area",
+              "encodings": {
+                "x": {
+                  "fieldName": "ChargeDate",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "Date"
+                },
+                "y": {
+                  "fieldName": "sum(EffectiveCost)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Effective Cost ($)",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                },
+                "color": {
+                  "fieldName": "DiscountCategory",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Discount Category"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Daily Effective Cost by Discount Category"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 9,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "rate_top_skus_bar",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_sku_discounts",
+                  "fields": [
+                    {
+                      "name": "SkuMeter",
+                      "expression": "`SkuMeter`"
+                    },
+                    {
+                      "name": "sum(EffectiveCost)",
+                      "expression": "SUM(`EffectiveCost`)"
+                    },
+                    {
+                      "name": "DiscountCategory",
+                      "expression": "`DiscountCategory`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "sum(EffectiveCost)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Effective Cost ($)",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "SkuMeter",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "value"
+                    }
+                  },
+                  "displayName": "SKU Meter"
+                },
+                "color": {
+                  "fieldName": "DiscountCategory",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Discount Category"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Top Spend SKUs by Discount Coverage"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 9,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "rate_sku_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_sku_discounts",
+                  "fields": [
+                    {
+                      "name": "SubAccountName",
+                      "expression": "`SubAccountName`"
+                    },
+                    {
+                      "name": "ServiceName",
+                      "expression": "`ServiceName`"
+                    },
+                    {
+                      "name": "SkuMeter",
+                      "expression": "`SkuMeter`"
+                    },
+                    {
+                      "name": "DiscountCategory",
+                      "expression": "`DiscountCategory`"
+                    },
+                    {
+                      "name": "ConsumedQuantity",
+                      "expression": "`ConsumedQuantity`"
+                    },
+                    {
+                      "name": "ConsumedUnit",
+                      "expression": "`ConsumedUnit`"
+                    },
+                    {
+                      "name": "ListCost",
+                      "expression": "`ListCost`"
+                    },
+                    {
+                      "name": "EffectiveCost",
+                      "expression": "`EffectiveCost`"
+                    },
+                    {
+                      "name": "TotalSavings",
+                      "expression": "`TotalSavings`"
+                    },
+                    {
+                      "name": "DiscountPct",
+                      "expression": "`DiscountPct`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "SubAccountName",
+                    "displayName": "Subscription"
+                  },
+                  {
+                    "fieldName": "ServiceName",
+                    "displayName": "Service"
+                  },
+                  {
+                    "fieldName": "SkuMeter",
+                    "displayName": "SKU Meter"
+                  },
+                  {
+                    "fieldName": "DiscountCategory",
+                    "displayName": "Discount Status"
+                  },
+                  {
+                    "fieldName": "ConsumedQuantity",
+                    "displayName": "Consumed Qty"
+                  },
+                  {
+                    "fieldName": "ConsumedUnit",
+                    "displayName": "Unit"
+                  },
+                  {
+                    "fieldName": "ListCost",
+                    "displayName": "List Cost",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "EffectiveCost",
+                    "displayName": "Effective Cost",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "TotalSavings",
+                    "displayName": "Savings",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "DiscountPct",
+                    "displayName": "Discount %",
+                    "format": {
+                      "type": "number-percent",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "SKU Rate Optimization & Discount Breakdown (Negotiated, Commitment & Undiscounted Candidates)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 14,
+            "width": 12,
+            "height": 7
+          }
+        }
+      ]
+    },
+    {
+      "name": "licensing_saas",
+      "displayName": "Licensing + SaaS",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "lic_hdr",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Optimize \u2014 Licensing, Azure Hybrid Benefit (AHB) & Compute vCPU Capacity\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "lic_kpi_core_hrs",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_ahb_licensing",
+                  "fields": [
+                    {
+                      "name": "sum(ConsumedCoreHours)",
+                      "expression": "SUM(`ConsumedCoreHours`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(ConsumedCoreHours)",
+                  "displayName": "Consumed vCore-Hours",
+                  "format": {
+                    "type": "number",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Total Consumed vCore-Hours"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 1,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "lic_kpi_eligible",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_ahb_licensing",
+                  "fields": [
+                    {
+                      "name": "sum(IsAhbEligibleResource)",
+                      "expression": "SUM(`IsAhbEligibleResource`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(IsAhbEligibleResource)",
+                  "displayName": "AHB-Eligible Resources"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Windows & SQL AHB-Eligible Resources",
+                "showDescription": true,
+                "description": "Windows Server VMs & SQL resources"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 1,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "lic_kpi_enabled",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_ahb_licensing",
+                  "fields": [
+                    {
+                      "name": "sum(IsAhbEnabledResource)",
+                      "expression": "SUM(`IsAhbEnabledResource`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(IsAhbEnabledResource)",
+                  "displayName": "AHB Enabled"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "AHB Enabled Resources",
+                "showDescription": true,
+                "description": "Resources currently using BYOL / AHB"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 1,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "lic_kpi_cand_spend",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_ahb_licensing",
+                  "fields": [
+                    {
+                      "name": "sum(AhbCandidateSpend)",
+                      "expression": "SUM(`AhbCandidateSpend`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(AhbCandidateSpend)",
+                  "displayName": "AHB Candidate Spend",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Unclaimed AHB Candidate Spend",
+                "showDescription": true,
+                "description": "Windows/SQL spend without Hybrid Benefit enabled"
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 1,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "lic_os_spend_pie",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_ahb_licensing",
+                  "fields": [
+                    {
+                      "name": "SkuLicenseType",
+                      "expression": "`SkuLicenseType`"
+                    },
+                    {
+                      "name": "sum(EffectiveCost)",
+                      "expression": "SUM(`EffectiveCost`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "pie",
+              "encodings": {
+                "angle": {
+                  "fieldName": "sum(EffectiveCost)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Effective Cost ($)"
+                },
+                "color": {
+                  "fieldName": "SkuLicenseType",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "License / OS Type"
+                },
+                "label": {
+                  "show": true
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Compute & Database Spend by License / OS Type"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 4,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "lic_vcore_by_sku",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_ahb_licensing",
+                  "fields": [
+                    {
+                      "name": "SkuInstanceType",
+                      "expression": "`SkuInstanceType`"
+                    },
+                    {
+                      "name": "sum(ConsumedCoreHours)",
+                      "expression": "SUM(`ConsumedCoreHours`)"
+                    },
+                    {
+                      "name": "SkuLicenseStatus",
+                      "expression": "`SkuLicenseStatus`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "sum(ConsumedCoreHours)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Consumed vCore-Hours"
+                },
+                "y": {
+                  "fieldName": "SkuInstanceType",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "value"
+                    }
+                  },
+                  "displayName": "SKU / Instance Type"
+                },
+                "color": {
+                  "fieldName": "SkuLicenseStatus",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "AHB License Status"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Consumed vCore-Hours by VM / Compute SKU"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 4,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "lic_ahb_resources_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_ahb_licensing",
+                  "fields": [
+                    {
+                      "name": "SkuLicenseType",
+                      "expression": "`SkuLicenseType`"
+                    },
+                    {
+                      "name": "SkuLicenseStatus",
+                      "expression": "`SkuLicenseStatus`"
+                    },
+                    {
+                      "name": "SubAccountName",
+                      "expression": "`SubAccountName`"
+                    },
+                    {
+                      "name": "ResourceGroupName",
+                      "expression": "`ResourceGroupName`"
+                    },
+                    {
+                      "name": "ResourceName",
+                      "expression": "`ResourceName`"
+                    },
+                    {
+                      "name": "ResourceType",
+                      "expression": "`ResourceType`"
+                    },
+                    {
+                      "name": "SkuInstanceType",
+                      "expression": "`SkuInstanceType`"
+                    },
+                    {
+                      "name": "SkuCoreCount",
+                      "expression": "`SkuCoreCount`"
+                    },
+                    {
+                      "name": "RequiredLicenseCores",
+                      "expression": "`RequiredLicenseCores`"
+                    },
+                    {
+                      "name": "UnusedLicenseCores",
+                      "expression": "`UnusedLicenseCores`"
+                    },
+                    {
+                      "name": "ConsumedCoreHours",
+                      "expression": "`ConsumedCoreHours`"
+                    },
+                    {
+                      "name": "EffectiveCost",
+                      "expression": "`EffectiveCost`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "SkuLicenseType",
+                    "displayName": "License / OS Type"
+                  },
+                  {
+                    "fieldName": "SkuLicenseStatus",
+                    "displayName": "AHB Status"
+                  },
+                  {
+                    "fieldName": "SubAccountName",
+                    "displayName": "Subscription"
+                  },
+                  {
+                    "fieldName": "ResourceGroupName",
+                    "displayName": "Resource Group"
+                  },
+                  {
+                    "fieldName": "ResourceName",
+                    "displayName": "Resource"
+                  },
+                  {
+                    "fieldName": "ResourceType",
+                    "displayName": "Resource Type"
+                  },
+                  {
+                    "fieldName": "SkuInstanceType",
+                    "displayName": "SKU"
+                  },
+                  {
+                    "fieldName": "SkuCoreCount",
+                    "displayName": "SKU Cores"
+                  },
+                  {
+                    "fieldName": "RequiredLicenseCores",
+                    "displayName": "Required License Cores"
+                  },
+                  {
+                    "fieldName": "UnusedLicenseCores",
+                    "displayName": "Unused AHB Cores"
+                  },
+                  {
+                    "fieldName": "ConsumedCoreHours",
+                    "displayName": "Consumed vCore-Hours"
+                  },
+                  {
+                    "fieldName": "EffectiveCost",
+                    "displayName": "Effective Cost",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Azure Hybrid Benefit Eligibility & Compute vCPU Capacity Inventory"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 9,
+            "width": 12,
+            "height": 7
+          }
+        }
+      ]
+    },
+    {
+      "name": "budgeting",
+      "displayName": "Budgeting",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "bud_hdr",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Quantify \u2014 Budgeting, Burn-Up & Subscription Run-Rate\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "bud_kpi_latest_m",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_budget_monthly",
+                  "fields": [
+                    {
+                      "name": "sum(LatestMonthEffectiveCost)",
+                      "expression": "SUM(`LatestMonthEffectiveCost`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(LatestMonthEffectiveCost)",
+                  "displayName": "Latest Month Spend",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Latest Billing Month Spend",
+                "showDescription": true,
+                "description": "Month-to-date in latest ingested period"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 1,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "bud_kpi_prior_m",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_budget_monthly",
+                  "fields": [
+                    {
+                      "name": "sum(PriorMonthsEffectiveCost)",
+                      "expression": "SUM(`PriorMonthsEffectiveCost`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(PriorMonthsEffectiveCost)",
+                  "displayName": "Prior Month Spend",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Prior Month Spend",
+                "showDescription": true,
+                "description": "Closed baseline month"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 1,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "bud_kpi_burn",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_daily_anomaly",
+                  "fields": [
+                    {
+                      "name": "avg(EffectiveCost)",
+                      "expression": "AVG(`EffectiveCost`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "avg(EffectiveCost)",
+                  "displayName": "Daily Burn Rate",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Average Daily Burn Rate",
+                "showDescription": true,
+                "description": "Average effective spend per active day"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 1,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "bud_kpi_total",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_budget_monthly",
+                  "fields": [
+                    {
+                      "name": "sum(EffectiveCost)",
+                      "expression": "SUM(`EffectiveCost`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(EffectiveCost)",
+                  "displayName": "Total Effective Spend",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Cumulative Monitored Spend"
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 1,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "bud_burnup_area",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_running_total",
+                  "fields": [
+                    {
+                      "name": "DayOfMonth",
+                      "expression": "`DayOfMonth`"
+                    },
+                    {
+                      "name": "sum(RunningEffectiveCost)",
+                      "expression": "SUM(`RunningEffectiveCost`)"
+                    },
+                    {
+                      "name": "BillingMonthLabel",
+                      "expression": "`BillingMonthLabel`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "area",
+              "encodings": {
+                "x": {
+                  "fieldName": "DayOfMonth",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Day of Month"
+                },
+                "y": {
+                  "fieldName": "sum(RunningEffectiveCost)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Cumulative Effective Cost ($)",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                },
+                "color": {
+                  "fieldName": "BillingMonthLabel",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Billing Month"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Running Cumulative Spend \u2014 Latest Month vs. Prior Month"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 4,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "bud_sub_grouped_bar",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_budget_monthly",
+                  "fields": [
+                    {
+                      "name": "SubAccountName",
+                      "expression": "`SubAccountName`"
+                    },
+                    {
+                      "name": "sum(EffectiveCost)",
+                      "expression": "SUM(`EffectiveCost`)"
+                    },
+                    {
+                      "name": "BillingMonthLabel",
+                      "expression": "`BillingMonthLabel`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "SubAccountName",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Subscription"
+                },
+                "y": {
+                  "fieldName": "sum(EffectiveCost)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Effective Cost ($)",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                },
+                "color": {
+                  "fieldName": "BillingMonthLabel",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Billing Month"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Effective Cost by Subscription Across Months"
+              },
+              "mark": {
+                "layout": "group"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 4,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "bud_summary_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_rate_esr_monthly",
+                  "fields": [
+                    {
+                      "name": "BillingMonthLabel",
+                      "expression": "`BillingMonthLabel`"
+                    },
+                    {
+                      "name": "ListCost",
+                      "expression": "`ListCost`"
+                    },
+                    {
+                      "name": "ContractedCost",
+                      "expression": "`ContractedCost`"
+                    },
+                    {
+                      "name": "EffectiveCost",
+                      "expression": "`EffectiveCost`"
+                    },
+                    {
+                      "name": "BilledCost",
+                      "expression": "`BilledCost`"
+                    },
+                    {
+                      "name": "NegotiatedSavings",
+                      "expression": "`NegotiatedSavings`"
+                    },
+                    {
+                      "name": "CommitmentSavings",
+                      "expression": "`CommitmentSavings`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "BillingMonthLabel",
+                    "displayName": "Billing Period"
+                  },
+                  {
+                    "fieldName": "ListCost",
+                    "displayName": "List Cost",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "ContractedCost",
+                    "displayName": "Contracted Cost",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "EffectiveCost",
+                    "displayName": "Effective Cost",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "BilledCost",
+                    "displayName": "Billed Cost",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "NegotiatedSavings",
+                    "displayName": "Negotiated Savings",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "CommitmentSavings",
+                    "displayName": "Commitment Savings",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Monthly Financial Summary (Billed, Effective, Negotiated & Commitment Savings)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 9,
+            "width": 12,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "bud_sub_runrate_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_budget_monthly",
+                  "fields": [
+                    {
+                      "name": "BillingMonthLabel",
+                      "expression": "`BillingMonthLabel`"
+                    },
+                    {
+                      "name": "SubAccountName",
+                      "expression": "`SubAccountName`"
+                    },
+                    {
+                      "name": "ActiveDaysInMonth",
+                      "expression": "`ActiveDaysInMonth`"
+                    },
+                    {
+                      "name": "EffectiveCost",
+                      "expression": "`EffectiveCost`"
+                    },
+                    {
+                      "name": "PrevMonthEffectiveCost",
+                      "expression": "`PrevMonthEffectiveCost`"
+                    },
+                    {
+                      "name": "MoMVarianceCost",
+                      "expression": "`MoMVarianceCost`"
+                    },
+                    {
+                      "name": "DailyBurnRate",
+                      "expression": "`DailyBurnRate`"
+                    },
+                    {
+                      "name": "ProjectedFullMonthCost",
+                      "expression": "`ProjectedFullMonthCost`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "BillingMonthLabel",
+                    "displayName": "Billing Month"
+                  },
+                  {
+                    "fieldName": "SubAccountName",
+                    "displayName": "Subscription"
+                  },
+                  {
+                    "fieldName": "ActiveDaysInMonth",
+                    "displayName": "Ingested Days"
+                  },
+                  {
+                    "fieldName": "EffectiveCost",
+                    "displayName": "Actual Effective Cost",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "PrevMonthEffectiveCost",
+                    "displayName": "Prior Month Cost",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "MoMVarianceCost",
+                    "displayName": "MoM Delta ($)",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "DailyBurnRate",
+                    "displayName": "Daily Burn ($/day)",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "ProjectedFullMonthCost",
+                    "displayName": "Projected Full Month",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Subscription Monthly Spend, Daily Burn Rate & Full-Month Run-Rate Projection"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 13,
+            "width": 12,
+            "height": 6
+          }
+        }
+      ]
+    },
+    {
+      "name": "invoicing_chargeback",
+      "displayName": "Invoicing + chargeback",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "inv_hdr",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Manage \u2014 Invoicing, MoM Change & Tag Chargeback\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "inv_kpi_billed",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_focus_daily",
+                  "fields": [
+                    {
+                      "name": "sum(BilledCost)",
+                      "expression": "SUM(`BilledCost`)"
+                    },
+                    {
+                      "name": "daily(ChargeDate)",
+                      "expression": "DATE_TRUNC(\"DAY\", `ChargeDate`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(BilledCost)",
+                  "displayName": "Billed Cost",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                },
+                "period": {
+                  "fieldName": "daily(ChargeDate)"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Total Billed Cost"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 1,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "inv_kpi_subs",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_inventory_counts",
+                  "fields": [
+                    {
+                      "name": "SubscriptionsCount",
+                      "expression": "`SubscriptionsCount`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "SubscriptionsCount",
+                  "displayName": "Subscriptions"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Billed Subscriptions"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 1,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "inv_kpi_rgs",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_inventory_counts",
+                  "fields": [
+                    {
+                      "name": "ResourceGroupsCount",
+                      "expression": "`ResourceGroupsCount`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "ResourceGroupsCount",
+                  "displayName": "Resource Groups"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Billed Resource Groups"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 1,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "inv_kpi_services",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_inventory_counts",
+                  "fields": [
+                    {
+                      "name": "ServicesCount",
+                      "expression": "`ServicesCount`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "ServicesCount",
+                  "displayName": "Services"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Billed Azure Services"
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 1,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "inv_cost_over_time",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_rate_esr_monthly",
+                  "fields": [
+                    {
+                      "name": "BillingMonthLabel",
+                      "expression": "`BillingMonthLabel`"
+                    },
+                    {
+                      "name": "BilledCost",
+                      "expression": "`BilledCost`"
+                    },
+                    {
+                      "name": "EffectiveCost",
+                      "expression": "`EffectiveCost`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "BillingMonthLabel",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Billing Period"
+                },
+                "y": {
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "fields": [
+                    {
+                      "fieldName": "BilledCost",
+                      "displayName": "Billed Cost ($)"
+                    },
+                    {
+                      "fieldName": "EffectiveCost",
+                      "displayName": "Effective Cost ($)"
+                    }
+                  ]
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Billed vs. Effective Cost Over Time"
+              },
+              "mark": {
+                "layout": "group"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 4,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "inv_mom_change_bar",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_budget_monthly",
+                  "fields": [
+                    {
+                      "name": "SubAccountName",
+                      "expression": "`SubAccountName`"
+                    },
+                    {
+                      "name": "sum(MoMVarianceCost)",
+                      "expression": "SUM(`MoMVarianceCost`)"
+                    },
+                    {
+                      "name": "BillingMonthLabel",
+                      "expression": "`BillingMonthLabel`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "SubAccountName",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Subscription"
+                },
+                "y": {
+                  "fieldName": "sum(MoMVarianceCost)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "MoM Cost Delta ($)",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                },
+                "color": {
+                  "fieldName": "BillingMonthLabel",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Billing Month"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Month-over-Month Spend Change ($) by Subscription"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 4,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "inv_tag_env_bar",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_focus_daily",
+                  "fields": [
+                    {
+                      "name": "TagEnvironment",
+                      "expression": "`TagEnvironment`"
+                    },
+                    {
+                      "name": "sum(BilledCost)",
+                      "expression": "SUM(`BilledCost`)"
+                    },
+                    {
+                      "name": "BillingMonthLabel",
+                      "expression": "`BillingMonthLabel`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "sum(BilledCost)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Billed Cost ($)",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "TagEnvironment",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "value"
+                    }
+                  },
+                  "displayName": "Environment Tag"
+                },
+                "color": {
+                  "fieldName": "BillingMonthLabel",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Billing Month"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Chargeback by Environment Tag"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 9,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "inv_tag_workload_bar",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_focus_daily",
+                  "fields": [
+                    {
+                      "name": "TagWorkload",
+                      "expression": "`TagWorkload`"
+                    },
+                    {
+                      "name": "sum(BilledCost)",
+                      "expression": "SUM(`BilledCost`)"
+                    },
+                    {
+                      "name": "BillingMonthLabel",
+                      "expression": "`BillingMonthLabel`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "sum(BilledCost)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Billed Cost ($)",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "TagWorkload",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "value"
+                    }
+                  },
+                  "displayName": "Workload Tag"
+                },
+                "color": {
+                  "fieldName": "BillingMonthLabel",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Billing Month"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Chargeback by Workload / Application Tag"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 9,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "inv_chargeback_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_focus_daily",
+                  "fields": [
+                    {
+                      "name": "BillingMonthLabel",
+                      "expression": "`BillingMonthLabel`"
+                    },
+                    {
+                      "name": "PublisherName",
+                      "expression": "`PublisherName`"
+                    },
+                    {
+                      "name": "SubAccountName",
+                      "expression": "`SubAccountName`"
+                    },
+                    {
+                      "name": "ResourceGroupName",
+                      "expression": "`ResourceGroupName`"
+                    },
+                    {
+                      "name": "ChargeCategory",
+                      "expression": "`ChargeCategory`"
+                    },
+                    {
+                      "name": "TagEnvironment",
+                      "expression": "`TagEnvironment`"
+                    },
+                    {
+                      "name": "TagWorkload",
+                      "expression": "`TagWorkload`"
+                    },
+                    {
+                      "name": "sum(BilledCost)",
+                      "expression": "SUM(`BilledCost`)"
+                    },
+                    {
+                      "name": "sum(EffectiveCost)",
+                      "expression": "SUM(`EffectiveCost`)"
+                    },
+                    {
+                      "name": "sum(TotalSavings)",
+                      "expression": "SUM(`TotalSavings`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "BillingMonthLabel",
+                    "displayName": "Billing Month"
+                  },
+                  {
+                    "fieldName": "PublisherName",
+                    "displayName": "Publisher"
+                  },
+                  {
+                    "fieldName": "SubAccountName",
+                    "displayName": "Subscription"
+                  },
+                  {
+                    "fieldName": "ResourceGroupName",
+                    "displayName": "Resource Group"
+                  },
+                  {
+                    "fieldName": "ChargeCategory",
+                    "displayName": "Charge Category"
+                  },
+                  {
+                    "fieldName": "TagEnvironment",
+                    "displayName": "Environment Tag"
+                  },
+                  {
+                    "fieldName": "TagWorkload",
+                    "displayName": "Workload Tag"
+                  },
+                  {
+                    "fieldName": "sum(BilledCost)",
+                    "displayName": "Billed Cost",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "sum(EffectiveCost)",
+                    "displayName": "Effective Cost",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "sum(TotalSavings)",
+                    "displayName": "Savings",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Subscription, Publisher, Charge Category & Tag Chargeback Statement"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 14,
+            "width": 12,
+            "height": 7
+          }
+        }
+      ]
+    }
+  ],
+  "uiSettings": {
+    "theme": {
+      "canvasBackgroundColor": {
+        "light": "#F8FAFC",
+        "dark": "#0F172A"
+      },
+      "widgetBackgroundColor": {
+        "light": "#FFFFFF",
+        "dark": "#1E293B"
+      },
+      "fontColor": {
+        "light": "#0F172A",
+        "dark": "#F1F5F9"
+      },
+      "selectionColor": {
+        "light": "#0072B2",
+        "dark": "#56B4E9"
+      },
+      "visualizationColors": [
+        "#0072B2",
+        "#E69F00",
+        "#009E73",
+        "#CC79A7",
+        "#56B4E9",
+        "#D55E00",
+        "#4E79A7",
+        "#F28E2C"
+      ],
+      "widgetHeaderAlignment": "LEFT",
+      "widgetCornerRadius": 8
+    }
+  }
+}
