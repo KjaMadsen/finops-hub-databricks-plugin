@@ -78,6 +78,7 @@ param tags { *: string } = {
 }
 
 var storageBlobDataReaderRoleId = '2a2b9908-6ea1-4ae2-8e65-a410df84e7d1'
+var readerRoleId = 'acdd72a7-3385-48ef-bd42-f606fba81ae7'
 var natGatewayName = 'ng-finops-databricks-${location}'
 var nsgName = 'nsg-finops-databricks-${location}'
 var accessConnectorName = 'ac-${workspaceName}'
@@ -299,6 +300,18 @@ module accessConnector 'br/public:avm/res/databricks/access-connector:0.4.3' = {
       systemAssigned: true
     }
     tags: tags
+    enableTelemetry: false
+  }
+}
+
+module accessConnectorSelfReaderRbac 'br/public:avm/ptn/authorization/resource-role-assignment:0.1.2' = {
+  params: {
+    resourceId: accessConnector.outputs.resourceId
+    principalId: accessConnector.outputs.?systemAssignedMIPrincipalId ?? ''
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: readerRoleId
+    roleName: 'Reader'
+    description: 'Self-Reader role required by Unity Catalog when registering a Storage Credential in an existing metastore.'
     enableTelemetry: false
   }
 }

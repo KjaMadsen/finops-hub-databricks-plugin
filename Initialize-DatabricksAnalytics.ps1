@@ -164,14 +164,31 @@ $credentialName = 'finops_hub_adls_credential'
 $existingCred = Invoke-DatabricksApi -Method GET -Path "/api/2.1/unity-catalog/storage-credentials/$credentialName" -AllowNotFound
 if (-not $existingCred) {
     Write-Host "Creating Unity Catalog storage credential '$credentialName'..."
-    Invoke-DatabricksApi -Method POST -Path '/api/2.1/unity-catalog/storage-credentials' -Body @{
-        name                   = $credentialName
-        azure_managed_identity = @{
-            access_connector_id = $AccessConnectorResourceId
+    $credCreated = $false
+    for ($credAttempt = 1; $credAttempt -le 12; $credAttempt++) {
+        try {
+            Invoke-DatabricksApi -Method POST -Path '/api/2.1/unity-catalog/storage-credentials' -Body @{
+                name                   = $credentialName
+                azure_managed_identity = @{
+                    access_connector_id = $AccessConnectorResourceId
+                }
+                read_only              = $true
+                comment                = 'Read-only Managed Identity credential for FinOps Hub ADLS Gen2 storage accounts'
+            } | Out-Null
+            $credCreated = $true
+            break
+        } catch {
+            if ($_.Exception.Message -match 'UC_CREDENTIAL_MI_IS_MISSING_READER_ROLE' -and $credAttempt -lt 12) {
+                Write-Host "  Waiting for Azure RBAC propagation of Access Connector self-Reader role (attempt $credAttempt/12)..."
+                Start-Sleep -Seconds 10
+                continue
+            }
+            throw
         }
-        read_only              = $true
-        comment                = 'Read-only Managed Identity credential for FinOps Hub ADLS Gen2 storage accounts'
-    } | Out-Null
+    }
+    if (-not $credCreated) {
+        throw "Timed out waiting for Access Connector self-Reader RBAC propagation on '$AccessConnectorResourceId'."
+    }
 } elseif ($existingCred.azure_managed_identity.access_connector_id -ne $AccessConnectorResourceId) {
     Write-Host "Updating Unity Catalog storage credential '$credentialName'..."
     Invoke-DatabricksApi -Method PATCH -Path "/api/2.1/unity-catalog/storage-credentials/$credentialName" -Body @{
