@@ -73,11 +73,13 @@ $headers = @{
 if ($WorkspaceResourceId) {
     $headers['X-Databricks-Azure-Workspace-Resource-Id'] = $WorkspaceResourceId
 }
-if ($activeContext.user.type -eq 'servicePrincipal') {
-    $armToken = & az account get-access-token --resource https://management.core.windows.net/ --query accessToken --output tsv
-    if ($LASTEXITCODE -eq 0 -and $armToken) {
-        $headers['X-Databricks-Azure-SP-Management-Token'] = $armToken
-    }
+$armTokenArgs = @('account', 'get-access-token', '--resource', 'https://management.core.windows.net/', '--query', 'accessToken', '--output', 'tsv')
+if ($activeContext.user.type -eq 'user' -and $TenantId) {
+    $armTokenArgs += @('--tenant', $TenantId)
+}
+$armToken = & az @armTokenArgs
+if ($LASTEXITCODE -eq 0 -and $armToken) {
+    $headers['X-Databricks-Azure-SP-Management-Token'] = $armToken
 }
 
 function Invoke-DatabricksApi {
