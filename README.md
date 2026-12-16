@@ -4,6 +4,8 @@
 
 A modular **Azure Verified Modules (AVM)** Bicep plugin and **Unity Catalog / AI/BI** analytics suite that adds **Azure Databricks** alongside any [Microsoft FinOps Toolkit](https://github.com/microsoft/finops-toolkit) **FinOps Hub** deployment—either **after** an existing FinOps Hub is running or **co-deployed** in a single Bicep template.
 
+![FinOps Hub Cost & Reconciliation Overview — Azure Databricks AI/BI Dashboard](./docs/media/finops-hub-databricks-dashboard.png)
+
 ---
 
 ## Highlights
